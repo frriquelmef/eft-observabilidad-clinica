@@ -365,7 +365,7 @@
             "lineWidth": 2,
             "fillOpacity": 30,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 7200000,
             "thresholdsStyle": {
               "mode": "area"
             },
@@ -493,7 +493,7 @@
             "lineWidth": 2,
             "fillOpacity": 40,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 7200000,
             "thresholdsStyle": {
               "mode": "off"
             },
@@ -734,7 +734,7 @@
             "lineWidth": 2,
             "fillOpacity": 10,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 7200000,
             "thresholdsStyle": {
               "mode": "line+area"
             },

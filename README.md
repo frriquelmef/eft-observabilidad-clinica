@@ -208,7 +208,7 @@ Evidencias: ![Correo de alerta](evidencias/alarmas_sns/alerta_correo.png)
 
 ![Tags](evidencias/finops/tags_recursos.png)
 
-**b) Hallazgo en los datos de facturación:** el panel "Anomalía de costo" muestra que un día de la última semana el costo de **CloudWatch en Development (us-east-1)** se multiplicó entre 8 y 15 veces respecto de su nivel normal (0,10-0,60 USD/h). Es el patrón típico de logs en nivel DEBUG o métricas de alta cardinalidad olvidadas en un ambiente de pruebas. Acción: alarma `FinOps-CloudWatchDev-CostoAnomalo`, retención de logs obligatoria en Development y revisión semanal del dashboard de costos.
+**b) Hallazgo en los datos de facturación:** el panel "Anomalía de costo" muestra que **entre el 6 y el 7 de diciembre** el costo de **CloudWatch en Development (us-east-1)** saltó a un máximo de **8,74 USD/h**, cerca de 15 veces su nivel normal (0,10-0,60 USD/h) y muy por sobre el umbral de la alarma FinOps (1 USD/h). Es el patrón típico de logs en nivel DEBUG o métricas de alta cardinalidad olvidadas en un ambiente de pruebas. Acción: alarma `FinOps-CloudWatchDev-CostoAnomalo`, retención de logs obligatoria en Development y revisión semanal del dashboard de costos.
 
 ![Anomalía](evidencias/finops/anomalia_cloudwatch_dev.png)
 
@@ -234,7 +234,7 @@ Evidencias: ![Correo de alerta](evidencias/alarmas_sns/alerta_correo.png)
 | Pérdida del incidente | 54.150 USD |
 | Costo anual de la observabilidad | 357 USD (**0,66 %** de la pérdida de un solo incidente) |
 | Punto de equilibrio | evitar **1,9 segundos** de caída al mes (29,74 / 950 USD por minuto) |
-| Escenario con la solución | Alarma en ≤ 2 min (MTTD) + diagnóstico guiado → caída de 15 min en vez de 57 |
+| Escenario con la solución | Alarma en ≤ 2 min (MTTD medido: 68-107 s) + diagnóstico guiado → caída de 15 min en vez de 57 |
 | Pérdida evitada por incidente | (57 − 15) × 950 = **39.900 USD** |
 | Retorno anual con un solo incidente evitado | (39.900 − 357) / 357 ≈ **110 veces** la inversión |
 
@@ -262,11 +262,31 @@ Los tres dashboards se crean solos al iniciar Grafana (*provisioning*, [`grafana
 **Dashboard unificado de CloudWatch** (logs + métricas + alarmas + costos)
 ![CloudWatch](evidencias/cloudwatch/dashboard_centralizado.png)
 
+### 4.6 Resultados de la prueba en AWS (14-12-2026)
+
+Se ejecutaron 4 incidentes SEV-1 controlados sobre la EC2 `eft-clinica-observabilidad` (t2.small, us-east-1).
+
+| Medición | Antes (post-mortem) | Con la solución |
+|---|---|---|
+| Detección del incidente (MTTD) | No detectado por el equipo (57 min de caída) | Alarma `Clinica-SEV1-ErroresCriticosBD` en **ALARM entre 68 segundos y 1 min 47 s** después de activar cada incidente (ej.: 11:19:30 → 11:20:38; 11:25:30 → 11:26:38) |
+| Notificación al soporte | Ninguna | Correo SNS automático en ALARM y en OK |
+| Confirmación por latencia y tasa de error | — | `Clinica-TasaError5xx-Critica` y `Clinica-LatenciaPromedio-Critica` en ALARM a los ~2-3 minutos (requieren 2 de 2 periodos) |
+| Vuelta a la normalidad | Sin visibilidad | Las 3 alarmas vuelven a OK solas tras la recuperación |
+| Diagnóstico de causa | Auditoría posterior | Pool de BD al 100 % y mensajes `Database connection timeout` / `Deadlock detected` visibles en el mismo minuto |
+
+![Alarmas en ALARM durante el incidente](evidencias/alarmas_sns/alarmas_cloudwatch.png)
+
+**Dashboard de CloudWatch, parte FinOps** (errores por tipo de mensaje, costo por servicio, anomalía y gasto por ambiente):
+![CloudWatch FinOps](evidencias/cloudwatch/dashboard_centralizado_finops.png)
+
+**Metric filters configurados:**
+![Metric filters](evidencias/cloudwatch/metric_filters.png)
+
 ---
 
 ## 5. Conclusiones
 
-1. **El incidente no fue solo una falla técnica, fue una falla de visibilidad.** La base de datos se saturó, pero lo que convirtió el problema en 57 minutos y 54.150 USD de pérdida fue que nadie lo vio. Con esta plataforma la misma saturación dispara una alarma SEV-1 en el primer minuto, porque los errores `Database connection timeout` y `Deadlock` solo aparecen durante una falla real.
+1. **El incidente no fue solo una falla técnica, fue una falla de visibilidad.** La base de datos se saturó, pero lo que convirtió el problema en 57 minutos y 54.150 USD de pérdida fue que nadie lo vio. Con esta plataforma la misma saturación disparó la alarma SEV-1 en menos de 2 minutos en todas las pruebas (mejor caso: 68 segundos), porque los errores `Database connection timeout` y `Deadlock` solo aparecen durante una falla real.
 2. **El modelo detecta el problema antes de que sea una caída.** La latencia p95 y el pool de conexiones suben antes que la tasa de error; las alertas *warning* sobre esas señales dan minutos de ventaja para actuar.
 3. **La observabilidad reveló problemas que nadie buscaba:** ~20 % de errores crónicos en operación normal (el sistema nunca cumplió su SLO) y una anomalía de gasto en el ambiente de desarrollo. Ambos son acciones concretas de mejora.
 4. **La inversión es marginal frente al riesgo:** 357 USD al año equivalen a menos de 1 % de la pérdida de un solo incidente, y se pagan con evitar 2 segundos de caída al mes.
@@ -305,6 +325,6 @@ eft-observabilidad-clinica/
     ├── dashboards_dinamicos/          ← infraestructura.gif · negocio.gif · costos_finops.gif
     ├── alarmas_sns/                   ← alerta_correo.png · alarmas_cloudwatch.png
     ├── promql/                        ← consulta_1..5.png
-    ├── cloudwatch/                    ← dashboard_centralizado.png · metric_filters.png
+    ├── cloudwatch/                    ← dashboard_centralizado(_finops).png · metric_filters.png
     └── finops/                        ← tags_recursos.png · anomalia_cloudwatch_dev.png
 ```

@@ -7,7 +7,7 @@ Región: **us-east-1** (la API publica ahí sus métricas FinOps).
 1. Crear el repositorio **público** `eft-observabilidad-clinica` en GitHub.
 2. Subir el contenido de esta carpeta (`git add . && git commit -m "EFT" && git push`).
 
-## 2. Security Group `sg-eft-clinica`
+## 2. Security Group `eft-clinica-sg` (AWS no permite nombres que empiecen con "sg-")
 | Tipo | Puerto | Origen | Para qué |
 |---|---|---|---|
 | SSH | 22 | Mi IP | Administración |
@@ -18,7 +18,7 @@ No se abren 5000 (API) ni 9100 (node_exporter): solo se consumen dentro de la EC
 
 ## 3. Instancia EC2
 - Nombre: `eft-clinica-observabilidad` · AMI **Ubuntu Server 24.04** · **t2.small** · key pair `vockey`
-- Almacenamiento: **20 GB gp3** · Security group: `sg-eft-clinica`
+- Almacenamiento: **20 GB gp3** · Security group: `eft-clinica-sg`
 - Advanced details → IAM instance profile: **LabInstanceProfile** (sin esto no hay CloudWatch)
 - Advanced details → User data: pegar `infraestructura/user-data.sh`
 - Tags (marcar *Instances* y *Volumes*):
