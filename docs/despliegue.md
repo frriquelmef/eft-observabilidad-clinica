@@ -33,6 +33,8 @@ No se abren 5000 (API) ni 9100 (node_exporter): solo se consumen dentro de la EC
 | Owner | FRiquelme |
 | Componente | Observabilidad |
 
+> **Cómo se hizo en la prueba real (14-12-2026):** el Security Group y la EC2 se crearon con AWS CLI desde **CloudShell**, porque la terminal del Learner Lab no tiene permisos de EC2. Al user-data se le agregaron dos líneas finales (clonar el repo y ejecutar `infraestructura/deploy.sh` como `ubuntu`), así la instancia quedó desplegada sola en ~5 minutos. Luego se ejecutó `setup_cloudwatch.sh` por EC2 Instance Connect.
+
 ## 4. Instalación (EC2 Instance Connect o SSH)
 ```bash
 cat ~/bootstrap_ok.txt                 # debe decir BOOTSTRAP EFT CLINICA OK (esperar ~3 min)
@@ -66,7 +68,7 @@ curl -X POST localhost:5000/simulate_downtime     # RECUPERA
 | GIF dashboard Infraestructura (antes → caída → recuperación) | `evidencias/dashboards_dinamicos/infraestructura.gif` |
 | GIF dashboard Negocio | `evidencias/dashboards_dinamicos/negocio.gif` |
 | GIF dashboard Costos y Pérdidas | `evidencias/dashboards_dinamicos/costos_finops.gif` |
-| Correo SNS en ALARM y en OK | `evidencias/alarmas_sns/alerta_correo.png`, `recuperacion_correo.png` |
+| Correo SNS de alarma | `evidencias/alarmas_sns/alerta_correo.png` |
 | Lista de alarmas en ALARM | `evidencias/alarmas_sns/alarmas_cloudwatch.png` |
 | Consultas PromQL 1-5 en Prometheus (Graph) durante la caída | `evidencias/promql/consulta_1.png` … `consulta_5.png` |
 | Dashboard CloudWatch centralizado | `evidencias/cloudwatch/dashboard_centralizado.png` |
@@ -74,7 +76,7 @@ curl -X POST localhost:5000/simulate_downtime     # RECUPERA
 | Tags en Tag Editor (Resource Groups) | `evidencias/finops/tags_recursos.png` |
 | Panel de anomalía de costo | `evidencias/finops/anomalia_cloudwatch_dev.png` |
 
-Consejo GIF: ScreenToGif (Windows), 8-10 fps, ventana del navegador a 1280 px, rango "Last 15 minutes".
+Los GIF del repositorio se grabaron en modo kiosco de Grafana (`&kiosk`), con una captura cada ~10 s y rango "Last 10-15 minutes". Cualquier grabador sirve (por ejemplo, ScreenToGif en Windows).
 Para tener los 3 GIF se puede repetir el incidente una vez por dashboard (cada ciclo ~8 min).
 
 **Importante:** si la API se reinicia, vuelve al rubro Banco. Repetir solo:

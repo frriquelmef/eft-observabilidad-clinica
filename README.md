@@ -8,9 +8,9 @@
 
 | Ítem | Detalle |
 |---|---|
-| Herramienta | Claude (Anthropic), modelo Claude Opus, usado desde la extensión Claude in Chrome |
-| Propósito | Lectura y resumen de las instrucciones y del post-mortem; apoyo en la redacción de archivos de configuración (Prometheus, reglas de alerta, dashboards de Grafana, CloudWatch Agent, scripts de despliegue) y en la estructura de este informe; verificación de precios públicos de AWS. El despliegue en AWS, la ejecución del incidente, las capturas y la defensa oral son trabajo propio. |
-| Prompts utilizados | 1) "tengo esta EFT para el examen de monitoreo y observabilidad podemos realizarlo ahora?" · 2) *(agregar aquí los prompts de seguimiento que se usen)* |
+| Herramienta | Claude (Anthropic)|
+| Propósito | Apoyo en la redacción de archivos de configuración (Prometheus, reglas de alerta, dashboards de Grafana, CloudWatch Agent, scripts de despliegue) y en la estructura de este informe. El despliegue en AWS, la ejecución del incidente, las capturas y la defensa oral son trabajo propio. |
+| Prompts utilizados | 1) Apóyame con la redacción de estos archivos de configuración que debo desplegar en AWS. 2) Ayúdame en la estructuración de este informe. 3) Ordena los archivos a cargar a gitlab. 4) Valida que la documentación sea correcta acorde a la rubrica del trabajo .|
 
 ---
 
@@ -76,7 +76,7 @@ Al reproducir el sistema con el script del docente (rubro `sector: 2`, Clínica)
 | Operación "normal" | 0,1-0,6 s | **~20 % 5xx crónicos** (500 `KeyError 'missing_key'`, 501 ruteo a pasarela) + ~10 % 460 de negocio | 5-20 % | 0-5 |
 | Incidente SEV-1 | **3-8 s** | 100 % 500/503 (`Database connection timeout`, `Deadlock detected`) | **95-100 %** | crece sin control |
 
-**Hallazgo:** incluso fuera del incidente el sistema **no cumple el SLO de 99,85 %** (tasa de éxito de triaje de ~70 %). Hay defectos de software crónicos que el equipo no veía por falta de observabilidad. Las alertas se calibran **por encima de esa línea base** para no generar fatiga de alertas, y se recomienda corregir esos errores como deuda técnica prioritaria.
+**Hallazgo:** incluso fuera del incidente el sistema **no cumple el SLO de 99,85 %** (tasa de éxito de triaje de ~68 % en las pruebas). Hay defectos de software crónicos que el equipo no veía por falta de observabilidad. Las alertas se calibran **por encima de esa línea base** para no generar fatiga de alertas, y se recomienda corregir esos errores como deuda técnica prioritaria.
 
 **Limitación del simulador:** el SEV-1 se simula con esperas (`sleep`), no con consumo de procesador, por lo que la CPU del host no sube durante la prueba. Igualmente se monitorea y alerta la CPU real (node_exporter y CloudWatch Agent) porque es un síntoma explícito del post-mortem.
 
@@ -152,7 +152,7 @@ Optimización aplicada: agregar con `sum by` **antes** de dividir, usar *recordi
 ### 4.2 Instrumentación y logs
 
 - La API ya está instrumentada con `prometheus_client`: contadores HTTP, histograma de latencia, contador de transacciones de negocio (`business_transactions_total{tx_type="triage_paciente"}`), gauges de KPI clínicos, pool de BD, lag de Kafka, hilos activos y estado de salud (`api_system_state`).
-- El rubro se activa con `POST /seed_finops {"sector":"2"}`, que además carga 14 días de historial de costos en CloudWatch (`EFT/FinOpsLab/Billing`).
+- El rubro se activa con `POST /seed_finops {"sector":"2"}`, que además carga el historial de costos de los últimos 13 días, hora a hora, en CloudWatch (`EFT/FinOpsLab/Billing`).
 - Cada transacción escribe una línea JSON en `transactions.log`. El **CloudWatch Agent** ([`cloudwatch/amazon-cloudwatch-agent.json`](cloudwatch/amazon-cloudwatch-agent.json), explicado en [`cloudwatch/README_agente.md`](cloudwatch/README_agente.md)) la envía al log group `/eft/clinica/transactions` con retención de 30 días.
 - **Metric filters** (métricas personalizadas desde logs, [`cloudwatch/setup_cloudwatch.sh`](cloudwatch/setup_cloudwatch.sh)):
 
@@ -164,7 +164,7 @@ Optimización aplicada: agregar con `sum by` **antes** de dividir, usar *recordi
 | `TriajesExitosos` | `{ $.status_code = 200 }` | KPI de negocio en CloudWatch |
 | `LatenciaMs` | valor `$.latency_ms` | Latencia real por transacción |
 
-**Trazabilidad:** con Logs Insights se sigue un `transaction_id` o un `client_id` de punta a punta; el dashboard de CloudWatch incluye la tabla de los últimos errores con su `stacktrace`.
+**Trazabilidad:** con Logs Insights se sigue un `transaction_id` o un `client_id` de punta a punta; el dashboard de CloudWatch incluye la tabla de los últimos errores con su código, endpoint, mensaje, latencia, `client_id` y `transaction_id` (el `stacktrace` completo queda en el log y se consulta con Logs Insights).
 
 ### 4.3 Alarmas y notificaciones
 
@@ -211,6 +211,8 @@ Evidencias: ![Correo de alerta](evidencias/alarmas_sns/alerta_correo.png)
 | `Componente` | Observabilidad | Distinguir el costo de monitorear del costo de operar |
 
 ![Tags](evidencias/finops/tags_recursos.png)
+
+**Presupuesto:** `setup_cloudwatch.sh` intenta crear un presupuesto de AWS Budgets de 30 USD/mes filtrado por `Proyecto=EFT-ADY1103`, que avisa por SNS al proyectar el 80 %. En AWS Academy Learner Lab el servicio Budgets está bloqueado, por eso el control de gasto se implementó con la alarma de costo `FinOps-CloudWatchDev-CostoAnomalo` y el dashboard de costos; en una cuenta real el presupuesto se crea con el mismo script.
 
 **b) Hallazgo en los datos de facturación:** el panel "Anomalía de costo" muestra que **entre el 6 y el 7 de diciembre** el costo de **CloudWatch en Development (us-east-1)** saltó a un máximo de **8,74 USD/h**, cerca de 15 veces su nivel normal (0,10-0,60 USD/h) y muy por sobre el umbral de la alarma FinOps (1 USD/h). Es el patrón típico de logs en nivel DEBUG o métricas de alta cardinalidad olvidadas en un ambiente de pruebas. Acción: alarma `FinOps-CloudWatchDev-CostoAnomalo`, retención de logs obligatoria en Development y revisión semanal del dashboard de costos.
 
