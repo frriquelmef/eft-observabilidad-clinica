@@ -99,6 +99,10 @@ Al reproducir el sistema con el script del docente (rubro `sector: 2`, Clínica)
 
 ### 4.0 Arquitectura propuesta
 
+![Arquitectura (draw.io)](docs/escena_eft_clinica.png)
+
+Fuente editable: [`docs/escena_eft_clinica.drawio`](docs/escena_eft_clinica.drawio). Detalle del flujo:
+
 ```mermaid
 flowchart LR
     LG[Generador de carga<br/>5 usuarios virtuales] -->|POST auth/process/confirm| API[API Admisión y Triaje<br/>Flask :5000<br/>systemd]
@@ -320,7 +324,10 @@ eft-observabilidad-clinica/
 │   ├── README_agente.md
 │   ├── setup_cloudwatch.sh            ← SNS, metric filters, alarmas, dashboard
 │   └── dashboard_cloudwatch.json
-├── docs/despliegue.md                 ← guía paso a paso
+├── docs/
+│   ├── despliegue.md                  ← guía paso a paso
+│   └── escena_eft_clinica.drawio/.png ← diagrama de arquitectura (draw.io)
+├── presentacion/EFT_Observabilidad_Clinica.pptx ← defensa oral
 └── evidencias/
     ├── dashboards_dinamicos/          ← infraestructura.gif · negocio.gif · costos_finops.gif
     ├── alarmas_sns/                   ← alerta_correo.png · alarmas_cloudwatch.png
