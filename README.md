@@ -10,7 +10,7 @@
 |---|---|
 | Herramienta | Claude (Anthropic)|
 | Propósito | Apoyo en la redacción de archivos de configuración (Prometheus, reglas de alerta, dashboards de Grafana, CloudWatch Agent, scripts de despliegue) y en la estructura de este informe. El despliegue en AWS, la ejecución del incidente, las capturas y la defensa oral son trabajo propio. |
-| Prompts utilizados | 1) Apóyame con la redacción de estos archivos de configuración que debo desplegar en AWS. 2) Ayúdame en la estructuración de este informe. 3) Ordena los archivos a cargar a gitlab. 4) Valida que la documentación sea correcta acorde a la rubrica del trabajo .|
+| Prompts utilizados | 1) Apóyame con la redacción de estos archivos de configuración que debo desplegar en AWS. 2) Ayúdame en la estructuración de este informe. 3) Ordena los archivos a cargar a github. 4) Valida que la documentación sea correcta acorde a la rubrica del trabajo .|
 
 ---
 
