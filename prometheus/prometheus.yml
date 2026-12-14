@@ -1,0 +1,83 @@
+# =============================================================================
+# prometheus.yml - EFT ADY1103 | Clínica (Sector Salud)
+# Configuración del servidor Prometheus que recolecta la telemetría de:
+#   1) La API de admisión y triaje (app.py, puerto 5000)
+#   2) El host EC2 vía node_exporter (puerto 9100) -> CPU/RAM/disco reales
+#   3) El propio Prometheus (auto-monitoreo)
+# Todos los contenedores corren con network_mode: host, por eso los targets
+# apuntan a localhost.
+# =============================================================================
+
+global:
+  # Cada cuánto se consultan los targets por defecto. 15s es el estándar
+  # de la industria: buen balance entre resolución y consumo de disco.
+  scrape_interval: 15s
+  # Cada cuánto se evalúan las reglas de alerta (alert_rules.yml).
+  evaluation_interval: 15s
+  # Etiquetas que se agregan a TODA serie. Sirven para identificar el
+  # origen si en el futuro se federa o se envía a un Prometheus central.
+  external_labels:
+    empresa: "clinica"
+    entorno: "production"
+    region: "us-east-1"
+
+# Archivo con las reglas de alerta (umbrales basados en el SLA/SLO).
+rule_files:
+  - "/etc/prometheus/alert_rules.yml"
+
+scrape_configs:
+  # ---------------------------------------------------------------------------
+  # Job 1: API transaccional de la clínica (triaje y agendamiento)
+  # ---------------------------------------------------------------------------
+  - job_name: "api_clinica_triaje"
+    # Se baja a 5s porque es el servicio crítico del incidente SEV-1:
+    # queremos detectar la caída en segundos, no en minutos (reduce el MTTD).
+    scrape_interval: 5s
+    # Si /metrics no responde en 4s se marca el scrape como fallido
+    # (debe ser menor que el scrape_interval).
+    scrape_timeout: 4s
+    # Ruta donde app.py expone las métricas con prometheus_client.
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["localhost:5000"]
+        # Etiquetas de negocio para filtrar en Grafana (taxonomía coherente
+        # con los tags FinOps de AWS).
+        labels:
+          servicio: "admision-triaje"
+          rubro: "clinica"
+          tier: "aplicacion"
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Infraestructura del host (node_exporter)
+  # El post-mortem indica CPU al 100% sin alertas -> se mide CPU real del EC2.
+  # ---------------------------------------------------------------------------
+  - job_name: "node_exporter_ec2"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["localhost:9100"]
+        labels:
+          servicio: "host-ec2"
+          rubro: "clinica"
+          tier: "infraestructura"
+    # Se descartan series de filesystems virtuales (tmpfs, overlay de Docker)
+    # que no aportan valor y solo consumen almacenamiento (FinOps del TSDB).
+    metric_relabel_configs:
+      - source_labels: [fstype]
+        regex: "tmpfs|overlay|squashfs|nsfs"
+        action: drop
+
+  # ---------------------------------------------------------------------------
+  # Job 3: Auto-monitoreo de Prometheus (salud del propio sistema de
+  # observabilidad: si Prometheus cae, quedamos "ciegos" otra vez).
+  # ---------------------------------------------------------------------------
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          servicio: "observabilidad"
+          tier: "monitoreo"
+
+# NOTA (rotación de datos, IL 2.1): la retención NO se define aquí sino como
+# flags del contenedor en docker-compose.yml:
+#   --storage.tsdb.retention.time=15d   -> borra datos con más de 15 días
+#   --storage.tsdb.retention.size=2GB   -> tope de disco (lo que ocurra primero)

@@ -1,0 +1,12 @@
+# Carga automática de los dashboards JSON de grafana/dashboards/
+apiVersion: 1
+
+providers:
+  - name: "EFT Clinica"
+    folder: "EFT Clínica - Observabilidad"
+    type: file
+    disableDeletion: true            # nadie los borra por error desde la UI
+    allowUiUpdates: true             # se pueden ajustar en vivo para la demo
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,81 @@
+# =============================================================================
+# docker-compose.yml - Stack de observabilidad Open Source | Clínica
+# Levanta: Prometheus + Grafana + node_exporter en la misma EC2 que la API.
+# Uso (desde la carpeta infraestructura/):   docker compose up -d
+# =============================================================================
+# Decisión de diseño: network_mode "host" en todos los servicios.
+#   - La API (app.py) corre en el host (puerto 5000) con systemd, fuera de Docker.
+#   - Con red host, Prometheus la alcanza en localhost:5000 sin puentes extra.
+#   - Grafana accede al servicio de metadatos (IMDSv2) de la EC2 para tomar
+#     las credenciales del LabRole y leer CloudWatch, sin guardar llaves.
+
+services:
+  # ---------------------------------------------------------------------------
+  # Prometheus: base de datos de series de tiempo + motor de reglas
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.53.2          # versión fija = despliegue reproducible
+    container_name: prometheus
+    network_mode: host                      # escucha en :9090 del host
+    restart: unless-stopped                 # se levanta solo si la EC2 reinicia
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus_data:/prometheus         # datos persistentes del TSDB
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      # Rotación de datos (IL 2.1): se conservan 15 días o 2 GB, lo que
+      # ocurra primero. Evita llenar el disco EBS de 20 GB (FinOps).
+      - "--storage.tsdb.retention.time=15d"
+      - "--storage.tsdb.retention.size=2GB"
+      # Permite recargar la config sin reiniciar: curl -X POST :9090/-/reload
+      - "--web.enable-lifecycle"
+
+  # ---------------------------------------------------------------------------
+  # node_exporter: métricas reales del host (CPU, RAM, disco, red)
+  # ---------------------------------------------------------------------------
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: node-exporter
+    network_mode: host                      # expone :9100
+    pid: host                               # ve los procesos reales del host
+    restart: unless-stopped
+    volumes:
+      - /:/host:ro,rslave                   # monta el FS del host en solo lectura
+    command:
+      - "--path.rootfs=/host"
+      # Ignora puntos de montaje virtuales de Docker/sistema
+      - "--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)"
+
+  # ---------------------------------------------------------------------------
+  # Grafana: visualización de los 3 dashboards (Infra, Negocio, Costos)
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    container_name: grafana
+    network_mode: host                      # expone :3000
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      # Cambiar la contraseña en el primer login (no se deja admin/admin).
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-CambiarEsta2026}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      # Dashboard de inicio = Infraestructura
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/01_infraestructura.json
+      # La datasource CloudWatch usa la cadena de credenciales por defecto
+      # del SDK de AWS (rol de la instancia EC2 = LabRole).
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - AWS_REGION=us-east-1
+    volumes:
+      # Provisioning: datasources y dashboards se crean solos al iniciar
+      # (infraestructura como código, nada se configura a mano).
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+
+volumes:
+  prometheus_data:
+  grafana_data:

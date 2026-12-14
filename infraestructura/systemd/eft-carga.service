@@ -1,0 +1,15 @@
+# Generador de carga: 5 usuarios virtuales recorriendo auth -> process -> confirm.
+[Unit]
+Description=EFT Clinica - Generador de carga
+After=eft-api.service
+Requires=eft-api.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/eft-observabilidad-clinica/app
+ExecStart=/home/ubuntu/eft-observabilidad-clinica/venv/bin/python load_generator.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

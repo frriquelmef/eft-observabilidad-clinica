@@ -1,0 +1,16 @@
+# Servicio systemd de la API de admisión y triaje (app.py).
+# Ventaja vs. dejarla en una terminal: si el proceso muere, systemd lo
+# reinicia y además sobrevive al cierre de la sesión SSH.
+[Unit]
+Description=EFT Clinica - API de admision y triaje (Flask)
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/eft-observabilidad-clinica/app
+ExecStart=/home/ubuntu/eft-observabilidad-clinica/venv/bin/python app.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

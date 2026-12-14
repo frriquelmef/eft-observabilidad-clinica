@@ -1,0 +1,75 @@
+# =============================================================================
+# consultas_promql.txt - EFT ADY1103 | Clínica (Sector Salud)
+# Consultas PromQL optimizadas para aislar fallas de infraestructura.
+# Cada consulta indica: qué detecta, por qué está optimizada y el umbral.
+# Evidencias: evidencias/promql/consulta_N.png
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# CONSULTA 1 - Tasa de errores 5xx (%) por endpoint
+# Detecta: en qué paso del flujo (auth / process / confirm) se rompe el servicio.
+# Optimización: rate() sobre contadores + sum by(endpoint) agrega antes de dividir,
+#   así Prometheus opera sobre 3 series en vez de todas las combinaciones de labels.
+# Umbral: >35 % warning | >50 % critical (línea base del simulador ~20 %).
+# -----------------------------------------------------------------------------
+100 * sum by (endpoint) (rate(http_requests_total{job="api_clinica_triaje", status_code=~"5.."}[1m]))
+  / sum by (endpoint) (rate(http_requests_total{job="api_clinica_triaje"}[1m]))
+
+# -----------------------------------------------------------------------------
+# CONSULTA 2 - Latencia p95 por endpoint (segundos)
+# Detecta: la degradación ANTES de la caída total (latencia sube antes que errores).
+# Optimización: histogram_quantile sobre buckets agregados por (le, endpoint);
+#   se evita calcular percentiles por instancia/método que no aportan.
+# Umbral: >0,8 s warning | >3 s critical (mismos cortes que usa la app para
+#   pasar a 'degraded' y 'down').
+# -----------------------------------------------------------------------------
+histogram_quantile(0.95,
+  sum by (le, endpoint) (rate(http_request_duration_seconds_bucket{job="api_clinica_triaje"}[2m])))
+
+# -----------------------------------------------------------------------------
+# CONSULTA 3 - Saturación del pool de conexiones a la base de datos (%)
+# Detecta: la CAUSA RAÍZ del SEV-1 ("Database connection timeout" / "Deadlock").
+# Optimización: max_over_time captura el peor valor del minuto; un gauge leído
+#   cada 5 s puede "esconder" picos entre scrapes.
+# Umbral: >80 % critical (normal 5-20 %).
+# -----------------------------------------------------------------------------
+max_over_time(db_connection_pool_active{job="api_clinica_triaje"}[1m])
+
+# -----------------------------------------------------------------------------
+# CONSULTA 4 - Crecimiento del backlog de mensajes (Kafka lag) por segundo
+# Detecta: que los consumidores no alcanzan a procesar (efecto cascada).
+# Optimización: deriv() sobre un gauge da la pendiente (tendencia), no solo el
+#   valor absoluto: permite alertar cuando la cola CRECE, aunque aún sea baja.
+# Umbral: lag >100 y pendiente >0.
+# -----------------------------------------------------------------------------
+deriv(kafka_consumer_group_lag{job="api_clinica_triaje"}[2m])
+
+# -----------------------------------------------------------------------------
+# CONSULTA 5 - Uso de CPU real del host EC2 (%)
+# Detecta: el síntoma del post-mortem "CPU al 100 % sostenido sin alertas".
+# Optimización: se mide solo el modo idle y se resta a 100 (1 serie por CPU
+#   en vez de 8 modos), luego avg by(instance).
+# Umbral: >85 % por 3 minutos.
+# -----------------------------------------------------------------------------
+100 - (avg by (instance) (rate(node_cpu_seconds_total{job="node_exporter_ec2", mode="idle"}[1m])) * 100)
+
+# -----------------------------------------------------------------------------
+# CONSULTA 6 - Estado de salud consolidado (0 = healthy, 1 = degraded, 2 = down)
+# Detecta: el estado que calcula la propia app con ventana móvil de 20 peticiones.
+# Optimización: convierte el Enum (3 series) en UN número para semaforizar.
+# -----------------------------------------------------------------------------
+max(api_system_state{api_system_state="degraded"}) + 2 * max(api_system_state{api_system_state="down"})
+
+# -----------------------------------------------------------------------------
+# CONSULTA 7 - Tasa de éxito del registro de triaje (SLI de negocio) vs SLO 99,85 %
+# -----------------------------------------------------------------------------
+100 * sum(rate(business_transactions_total{tx_type="triage_paciente", state="success"}[5m]))
+  / sum(rate(business_transactions_total{tx_type="triage_paciente"}[5m]))
+
+# -----------------------------------------------------------------------------
+# CONSULTA 8 - Pérdida económica estimada en la ventana visible (USD)
+# Fórmula: (muestras en 'down') x 5 s de scrape / 60 = minutos de caída x 950 USD/min
+# Se cuentan muestras en vez de promediar para no sobreestimar cuando Prometheus
+# lleva encendido menos tiempo que el rango consultado. $__range = variable de Grafana.
+# -----------------------------------------------------------------------------
+max(sum_over_time(api_system_state{api_system_state="down"}[$__range])) * 5 / 60 * 950

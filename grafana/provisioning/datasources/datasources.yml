@@ -1,0 +1,21 @@
+# Datasources provisionadas automáticamente al iniciar Grafana.
+apiVersion: 1
+
+datasources:
+  # Prometheus local: métricas técnicas y de negocio de la API + host.
+  - name: Prometheus
+    uid: prometheus                 # uid fijo: los dashboards lo referencian
+    type: prometheus
+    access: proxy                   # Grafana consulta (no el navegador)
+    url: http://localhost:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 5s              # igual al scrape_interval de la API
+
+  # CloudWatch: métricas FinOps (EFT/FinOpsLab/Billing) y métricas de logs.
+  - name: CloudWatch
+    uid: cloudwatch
+    type: cloudwatch
+    jsonData:
+      authType: default             # usa el rol IAM de la EC2 (LabRole)
+      defaultRegion: us-east-1      # app.py publica en us-east-1

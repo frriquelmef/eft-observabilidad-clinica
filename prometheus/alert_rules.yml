@@ -1,0 +1,157 @@
+# =============================================================================
+# alert_rules.yml - Reglas de alerta Prometheus | Clínica (Sector Salud)
+# Umbrales derivados del post-mortem y del comportamiento real del simulador:
+#   - SLO de éxito de registro de triaje: 99,85 % (post-mortem)
+#   - Latencia normal: 0,1-0,6 s | Incidente SEV-1: 3-8 s
+#   - Pool de BD normal: 5-20 % | Incidente: 95-100 %
+#   - Lag Kafka normal: 0-5 msgs | Incidente: crece 10-50 msgs por petición
+# Severidades: warning = degradación (actuar en horario), critical = SEV-1
+# (despertar al de turno). El "for" evita falsos positivos por picos aislados.
+# =============================================================================
+
+groups:
+  # ---------------------------------------------------------------------------
+  # Grupo 1: Disponibilidad y errores (síntomas que ve el paciente)
+  # ---------------------------------------------------------------------------
+  - name: clinica_disponibilidad
+    rules:
+      # Regla de grabación: precalcula la tasa de error 5xx (0-1) para que
+      # dashboards y alertas no repitan la misma consulta pesada.
+      - record: clinica:http_5xx_ratio:rate1m
+        expr: |
+          sum(rate(http_requests_total{job="api_clinica_triaje", status_code=~"5.."}[1m]))
+          /
+          sum(rate(http_requests_total{job="api_clinica_triaje"}[1m]))
+
+      # Regla de grabación: tasa de éxito de triaje (negocio) en 5 minutos.
+      - record: clinica:triaje_exito_ratio:rate5m
+        expr: |
+          sum(rate(business_transactions_total{tx_type="triage_paciente", state="success"}[5m]))
+          /
+          sum(rate(business_transactions_total{tx_type="triage_paciente"}[5m]))
+
+      # El simulador marca 'down' con >=50 % de errores o latencia >=3 s.
+      - alert: ClinicaSistemaCaido
+        expr: max(api_system_state{api_system_state="down"}) == 1
+        for: 30s
+        labels:
+          severity: critical
+          servicio: admision-triaje
+        annotations:
+          summary: "SEV-1: sistema de admisión y triaje CAÍDO"
+          description: "El estado de salud de la API es 'down'. Cada minuto cuesta ~950 USD según el post-mortem."
+
+      # Línea base del simulador ~20 % de 5xx (errores crónicos 500/501).
+      # Se alerta por ENCIMA de esa línea base para no generar fatiga de alertas.
+      - alert: ClinicaTasaErrores5xxAlta
+        expr: clinica:http_5xx_ratio:rate1m > 0.35
+        for: 1m
+        labels:
+          severity: warning
+          servicio: admision-triaje
+        annotations:
+          summary: "Tasa de errores 5xx sobre 35 %"
+          description: "Errores 5xx en {{ $value | humanizePercentage }} de las peticiones (línea base ~20 %)."
+
+      - alert: ClinicaTasaErrores5xxCritica
+        expr: clinica:http_5xx_ratio:rate1m > 0.50
+        for: 30s
+        labels:
+          severity: critical
+          servicio: admision-triaje
+        annotations:
+          summary: "SEV-1: más del 50 % de las peticiones fallan"
+          description: "Errores 5xx en {{ $value | humanizePercentage }}. Revisar conexión a BD maestra."
+
+      # Burn rate del error budget frente al SLO 99,85 %.
+      # Budget = 0,15 %. Un burn rate de 14,4 agota el budget mensual en ~2 días
+      # (umbral clásico del SRE Workbook de Google para ventana de 1 h).
+      - alert: ClinicaErrorBudgetBurnRateAlto
+        expr: (1 - clinica:triaje_exito_ratio:rate5m) / (1 - 0.9985) > 14.4
+        for: 5m
+        labels:
+          severity: warning
+          servicio: admision-triaje
+        annotations:
+          summary: "Consumo acelerado del error budget (SLO 99,85 %)"
+          description: "Burn rate actual: {{ $value | printf \"%.0f\" }}x."
+
+  # ---------------------------------------------------------------------------
+  # Grupo 2: Latencia y saturación (causas técnicas del incidente)
+  # ---------------------------------------------------------------------------
+  - name: clinica_rendimiento
+    rules:
+      # p95 de latencia por endpoint, ventana de 2 minutos.
+      - record: clinica:latencia_p95_segundos:rate2m
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, endpoint) (rate(http_request_duration_seconds_bucket{job="api_clinica_triaje"}[2m])))
+
+      - alert: ClinicaLatenciaP95Degradada
+        expr: max(clinica:latencia_p95_segundos:rate2m) > 0.8
+        for: 1m
+        labels:
+          severity: warning
+          servicio: admision-triaje
+        annotations:
+          summary: "Latencia p95 sobre 0,8 s"
+          description: "p95 = {{ $value | printf \"%.2f\" }} s. Los pacientes esperan más en admisión."
+
+      - alert: ClinicaLatenciaP95Critica
+        expr: max(clinica:latencia_p95_segundos:rate2m) > 3
+        for: 30s
+        labels:
+          severity: critical
+          servicio: admision-triaje
+        annotations:
+          summary: "SEV-1: latencia p95 sobre 3 s"
+          description: "p95 = {{ $value | printf \"%.2f\" }} s. Riesgo de timeouts en el triaje."
+
+      # Saturación del pool de conexiones a la BD (causa raíz del incidente).
+      - alert: ClinicaPoolBDSaturado
+        expr: max_over_time(db_connection_pool_active[1m]) > 80
+        for: 30s
+        labels:
+          severity: critical
+          servicio: base-datos
+        annotations:
+          summary: "Pool de conexiones a BD sobre 80 %"
+          description: "Pool en {{ $value }} %. Antesala de 'Database connection timeout'."
+
+      # Cola de mensajes acumulándose: el sistema no alcanza a procesar.
+      - alert: ClinicaLagKafkaCreciente
+        expr: kafka_consumer_group_lag > 100 and deriv(kafka_consumer_group_lag[2m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          servicio: mensajeria
+        annotations:
+          summary: "Lag de Kafka sobre 100 mensajes y creciendo"
+          description: "Lag actual: {{ $value }} mensajes pendientes."
+
+  # ---------------------------------------------------------------------------
+  # Grupo 3: Infraestructura del host (post-mortem: CPU 100 % sin alerta)
+  # ---------------------------------------------------------------------------
+  - name: clinica_infraestructura
+    rules:
+      - record: instance:cpu_uso_porcentaje:rate1m
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)
+
+      - alert: ClinicaCPUAlta
+        expr: instance:cpu_uso_porcentaje:rate1m > 85
+        for: 3m
+        labels:
+          severity: warning
+          servicio: host-ec2
+        annotations:
+          summary: "CPU del host sobre 85 %"
+          description: "CPU en {{ $value | printf \"%.1f\" }} % en {{ $labels.instance }}."
+
+      - alert: ClinicaTargetCaido
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.job }} no responde"
+          description: "Prometheus no puede leer {{ $labels.instance }}: posible caída del proceso."

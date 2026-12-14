@@ -1,0 +1,408 @@
+{
+  "start": "-PT3H",
+  "periodOverride": "auto",
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 2,
+      "properties": {
+        "markdown": "# Clínica · Admisión y Triaje — Observabilidad centralizada\nMétricas desde logs (`/eft/clinica/transactions`), host (CWAgent) y costos (FinOps). **SLO éxito de triaje: 99,85 %** · Pérdida por caída: **950 USD/min**."
+      }
+    },
+    {
+      "type": "alarm",
+      "x": 0,
+      "y": 2,
+      "width": 24,
+      "height": 3,
+      "properties": {
+        "title": "Estado de las alarmas (SNS → soporte)",
+        "alarms": [
+          "arn:aws:cloudwatch:__REGION__:__ACCOUNT_ID__:alarm:Clinica-SEV1-ErroresCriticosBD",
+          "arn:aws:cloudwatch:__REGION__:__ACCOUNT_ID__:alarm:Clinica-LatenciaPromedio-Critica",
+          "arn:aws:cloudwatch:__REGION__:__ACCOUNT_ID__:alarm:Clinica-TasaError5xx-Critica",
+          "arn:aws:cloudwatch:__REGION__:__ACCOUNT_ID__:alarm:Clinica-CPU-Host-Alta",
+          "arn:aws:cloudwatch:__REGION__:__ACCOUNT_ID__:alarm:FinOps-CloudWatchDev-CostoAnomalo"
+        ],
+        "sortBy": "stateUpdatedTimestamp",
+        "states": []
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 5,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "Errores críticos de BD (503 / Deadlock) por minuto",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [
+            "EFT/Clinica",
+            "ErroresCriticos",
+            {
+              "color": "#d62728",
+              "label": "Errores críticos"
+            }
+          ]
+        ],
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 5,
+              "label": "Umbral SEV-1",
+              "color": "#d62728",
+              "fill": "above"
+            }
+          ]
+        },
+        "yAxis": {
+          "left": {
+            "label": "Errores / min",
+            "min": 0,
+            "showUnits": false
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 5,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "Latencia de transacciones (ms)",
+        "view": "timeSeries",
+        "period": 60,
+        "metrics": [
+          [
+            "EFT/Clinica",
+            "LatenciaMs",
+            {
+              "stat": "Average",
+              "label": "Promedio"
+            }
+          ],
+          [
+            "EFT/Clinica",
+            "LatenciaMs",
+            {
+              "stat": "Maximum",
+              "label": "Máxima",
+              "color": "#ff7f0e"
+            }
+          ]
+        ],
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 800,
+              "label": "Degradado",
+              "color": "#ffbb33"
+            },
+            {
+              "value": 3000,
+              "label": "Crítico",
+              "color": "#d62728",
+              "fill": "above"
+            }
+          ]
+        },
+        "yAxis": {
+          "left": {
+            "label": "Milisegundos",
+            "min": 0,
+            "showUnits": false
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 5,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "Tasa de error 5xx (%) y triajes exitosos",
+        "view": "timeSeries",
+        "period": 60,
+        "metrics": [
+          [
+            {
+              "expression": "100*m1/m2",
+              "label": "Tasa error 5xx (%)",
+              "id": "e1",
+              "color": "#d62728"
+            }
+          ],
+          [
+            "EFT/Clinica",
+            "Errores5xx",
+            {
+              "id": "m1",
+              "stat": "Sum",
+              "visible": false
+            }
+          ],
+          [
+            "EFT/Clinica",
+            "TotalPeticiones",
+            {
+              "id": "m2",
+              "stat": "Sum",
+              "visible": false
+            }
+          ],
+          [
+            "EFT/Clinica",
+            "TriajesExitosos",
+            {
+              "stat": "Sum",
+              "label": "Triajes exitosos / min",
+              "color": "#2ca02c",
+              "yAxis": "right"
+            }
+          ]
+        ],
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 50,
+              "label": "Umbral alarma 50 %",
+              "color": "#d62728"
+            }
+          ]
+        },
+        "yAxis": {
+          "left": {
+            "label": "% error",
+            "min": 0,
+            "max": 100,
+            "showUnits": false
+          },
+          "right": {
+            "label": "Triajes / min",
+            "min": 0,
+            "showUnits": false
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 11,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "Host EC2: CPU y memoria (%)",
+        "view": "timeSeries",
+        "period": 60,
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{EFT/Clinica/Host,InstanceId,cpu} MetricName=\"cpu_usage_active\" InstanceId=\"__INSTANCE_ID__\"', 'Average', 60)",
+              "label": "CPU",
+              "id": "c1"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{EFT/Clinica/Host,InstanceId} MetricName=\"mem_used_percent\" InstanceId=\"__INSTANCE_ID__\"', 'Average', 60)",
+              "label": "Memoria",
+              "id": "c2"
+            }
+          ]
+        ],
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 85,
+              "label": "CPU crítica",
+              "color": "#d62728"
+            }
+          ]
+        },
+        "yAxis": {
+          "left": {
+            "label": "Porcentaje",
+            "min": 0,
+            "max": 100,
+            "showUnits": false
+          }
+        }
+      }
+    },
+    {
+      "type": "log",
+      "x": 8,
+      "y": 11,
+      "width": 16,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "Últimos errores críticos (Logs Insights)",
+        "view": "table",
+        "query": "SOURCE '/eft/clinica/transactions' | fields @timestamp, status_code, endpoint, message, latency_ms, client_id, transaction_id\n| filter status_code >= 500\n| sort @timestamp desc\n| limit 50"
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 17,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "Errores por tipo de mensaje (Logs Insights)",
+        "view": "bar",
+        "query": "SOURCE '/eft/clinica/transactions' | filter status_code >= 500\n| stats count(*) as errores by message\n| sort errores desc"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 17,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "FinOps · Costo AWS por servicio (USD/h, 14 días)",
+        "view": "timeSeries",
+        "stacked": true,
+        "period": 3600,
+        "start": "-P14D",
+        "metrics": [
+          [
+            {
+              "expression": "SUM(SEARCH('{EFT/FinOpsLab/Billing,Environment,Region,Service} MetricName=\"HourlyEstimatedCharge\" Service=\"AmazonS3\"', 'Average', 3600))",
+              "label": "Amazon S3",
+              "id": "s1"
+            }
+          ],
+          [
+            {
+              "expression": "SUM(SEARCH('{EFT/FinOpsLab/Billing,Environment,Region,Service} MetricName=\"HourlyEstimatedCharge\" Service=\"AmazonEC2\"', 'Average', 3600))",
+              "label": "Amazon EC2",
+              "id": "s2"
+            }
+          ],
+          [
+            {
+              "expression": "SUM(SEARCH('{EFT/FinOpsLab/Billing,Environment,Region,Service} MetricName=\"HourlyEstimatedCharge\" Service=\"AmazonCloudWatch\"', 'Average', 3600))",
+              "label": "Amazon CloudWatch",
+              "id": "s3"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "label": "USD / hora",
+            "min": 0,
+            "showUnits": false
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 23,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "FinOps · Anomalía CloudWatch Development us-east-1 (USD/h)",
+        "view": "timeSeries",
+        "period": 3600,
+        "start": "-P14D",
+        "metrics": [
+          [
+            {
+              "expression": "ANOMALY_DETECTION_BAND(a1, 2)",
+              "label": "Banda esperada",
+              "id": "ad1",
+              "color": "#95a5a6"
+            }
+          ],
+          [
+            "EFT/FinOpsLab/Billing",
+            "HourlyEstimatedCharge",
+            "Service",
+            "AmazonCloudWatch",
+            "Region",
+            "us-east-1",
+            "Environment",
+            "Development",
+            {
+              "id": "a1",
+              "stat": "Average",
+              "label": "Costo real",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 1,
+              "label": "Umbral alarma FinOps",
+              "color": "#d62728"
+            }
+          ]
+        },
+        "yAxis": {
+          "left": {
+            "label": "USD / hora",
+            "min": 0,
+            "showUnits": false
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 23,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "region": "__REGION__",
+        "title": "FinOps · Gasto acumulado por ambiente (14 días)",
+        "view": "bar",
+        "period": 3600,
+        "start": "-P14D",
+        "setPeriodToTimeRange": true,
+        "stat": "Sum",
+        "metrics": [
+          [
+            {
+              "expression": "SUM(SEARCH('{EFT/FinOpsLab/Billing,Environment,Region,Service} MetricName=\"HourlyEstimatedCharge\" Environment=\"Production\"', 'Sum'))",
+              "label": "Production",
+              "id": "p1"
+            }
+          ],
+          [
+            {
+              "expression": "SUM(SEARCH('{EFT/FinOpsLab/Billing,Environment,Region,Service} MetricName=\"HourlyEstimatedCharge\" Environment=\"Development\"', 'Sum'))",
+              "label": "Development",
+              "id": "d1"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
